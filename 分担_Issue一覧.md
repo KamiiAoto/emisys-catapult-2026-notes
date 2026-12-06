@@ -59,7 +59,7 @@ GitHub ではラベル `担当A`〜`担当D`・`全員` で絞り込める。
 
 ## 4. 担当が決まったら
 - [x] 枠と人の対応を決める（担当A、担当B、担当C、担当D。2026-12-06）。**GitHub のユーザー名**も集める
-- [ ] claudecode に「担当A は ○○（GitHub ユーザー名）」と伝える → 各 Issue の Assignees を設定
+- [x] GitHub ユーザー名：A＝`KamiiAoto`、B＝`takum1912`、C＝`soccershuya0925-cmyk`、D＝`ryo-tanaka-phys` → 全 Issue（#5〜#50）の Assignees を設定済み（2026-12-06）。PR #1〜#4・#51 にも §5.3 どおりレビューを依頼済み
 - [ ] 入れ替えたい Issue があれば、ラベルを付け替える
 
 ## 5. レビューの担当案
