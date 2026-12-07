@@ -8,9 +8,8 @@ V = pathlib.Path.home() / 'workspace'
 OUT = pathlib.Path(__file__).parent
 TEAM = V / '40_開発/カタパルト_チーム開発'
 NOTES = {  # 共有するノート → 置き場所
-    '決定ログ': TEAM, 'タスク分解': TEAM, 'タスク一覧_図': TEAM, '分担_Issue一覧': TEAM,
-    '決めること_一覧': TEAM, 'DB設計': TEAM, 'アイデアメモ_整理': TEAM,
-    'リポジトリ初期設定_報告メモ': TEAM,  # 課題とGUI紙芝居_読み取り はエミシスの資料なので公開しない
+    '00_目次': TEAM, '決定ログ': TEAM, '未決事項': TEAM, '計画と分担': TEAM, 'DB設計': TEAM,
+    # 課題とGUI紙芝居_読み取り はエミシスの資料なので公開しない。MTG のカンペ・リーダーの進め方は共有しない
     'Webアプリ開発の技術マップ': V / '30_Notes', 'API仕様とは': V / '30_Notes',
 }
 DEST = {n: ('学習/' if src == V / '30_Notes' else '') + n + '.md' for n, src in NOTES.items()}

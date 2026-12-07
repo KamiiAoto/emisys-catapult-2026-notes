@@ -5,187 +5,188 @@ tags: [開発/catapult, DB]
 ---
 # DB 設計（仮置き管理アプリ）
 
-> [!info] 状態：**未確定**（2026-12-06 のチームミーティングで共有して確定させる。確定するまで GitHub には上げない）
+> [!info] 状態：**未確定**。MTG で §3 を詰め、12/8 のメンターMTGまでに `docs/db.md` の PR にする（Issue #5 C1）。確定するまで GitHub には上げない。
 
-> **一言で**：ユーザーとプロジェクトは**多対多**、そこから先は「プロジェクト → 仮置 → 質問 → 回答」を 1対多 でつなぐ 5 テーブル。§1 が手書きの書き起こし、§2 が claudecode の追加案（未決定）。
+> **一言で**：手書きの 5 テーブルに、決定（お客様はログインしない・質問は AI が作る）と PR #54（取込みの記録）の要望を足した **10 テーブルの案 v2**（§2）。MTG で詰める論点は §3 の 8 つ。
 
-元の手書き：GoodNotes「エミシス」1ページ目（2026-12-05 更新版を反映）
-**手書きの設計メモ（随時更新）**：https://share.goodnotes.com/s/eZk89zUKjsz6evaKidkqkn — 手書きの方がやりやすい設計はここに足していく。claudecode は Chrome で開いて読み、このノートに書き起こす
-関連：課題とGUI紙芝居_読み取り、リーダーの役割と進め方
+## 1. 手書き（GoodNotes「エミシス」1ページ目、2026-12-07 に確認）
+https://share.goodnotes.com/s/eZk89zUKjsz6evaKidkqkn （Chrome で開いて 10 秒待つ）
 
-## 1. 手書きの書き起こし（2026-12-05 更新版）
-
-凡例：Ⓟ = Primary Key、Ⓕ = Foreign Key
-
-| テーブル | 列 |
+| テーブル | 列（Ⓟ 主キー、Ⓕ 外部キー） |
 |---|---|
-| User Info | ユーザID Ⓟ、名前、メアド |
+| User Info | ユーザID Ⓟ、名前、メアド、パスワード |
 | Project | プロジェクトID Ⓟ、プロジェクト名、ユーザID Ⓕ |
 | 仮置 | 仮置ID Ⓟ、status、仮置詳細、プロジェクトID Ⓕ、作成日 |
-| 質問 | 質問ID Ⓟ、仮置ID Ⓕ、status、作成日、質問内容（枠の外に書き足し） |
-| 回答 | 回答ID Ⓟ、質問ID Ⓕ、回答日、回答内容 |
+| 質問 | 質問ID Ⓟ、仮置ID Ⓕ、status、作成日、質問内容、作成者 |
+| 回答 | 回答ID Ⓟ、質問ID Ⓕ、回答日、回答内容、回答者 |
 
-つながり：User Info ⟷ Project は**多対多**（両端が「鳥の足」）。そこから先は Project → 仮置 → 質問 → 回答 がすべて 1対多。
+つながり：User Info ⟷ Project は多対多。Project → 仮置 → 質問 → 回答 は 1対多。
 
-```mermaid
-erDiagram
-    USER_INFO }o--o{ PROJECT : "参加する（多対多）"
-    PROJECT ||--o{ KARI : "持つ"
-    KARI ||--o{ QUESTION : "持つ"
-    QUESTION ||--o{ ANSWER : "持つ"
+## 2. 案 v2（claudecode、2026-12-07）
 
-    USER_INFO {
-        int user_id PK "ユーザID"
-        string name "名前"
-        string email "メアド"
-    }
-    PROJECT {
-        int project_id PK "プロジェクトID"
-        string name "プロジェクト名"
-        int user_id FK "ユーザID"
-    }
-    KARI {
-        int kari_id PK "仮置ID"
-        string status "status"
-        text detail "仮置詳細"
-        int project_id FK "プロジェクトID"
-        datetime created_at "作成日"
-    }
-    QUESTION {
-        int question_id PK "質問ID"
-        int kari_id FK "仮置ID"
-        string status "status"
-        datetime created_at "作成日"
-        text body "質問内容"
-    }
-    ANSWER {
-        int answer_id PK "回答ID"
-        int question_id FK "質問ID"
-        datetime answered_at "回答日"
-        text body "回答内容"
-    }
-```
+手書きをもとに、Laravel の作法・その後の決定・PR #54 の要望を反映した版。**未決定**（§3 の論点を MTG で決める）。
 
-### 更新で変わったこと（2026-12-05）
-- 仮置・質問・回答の列が埋まった。仮置と質問の両方に `status` がある。
-- User Info ⟷ Project の線が、はっきり多対多の記号になった。
-- 最初の版にあった右上の「＠」のような記号はなくなった。
+### 2.1 手書きから変えたところ
+| 変更 | きっかけ |
+|---|---|
+| User Info → Laravel 標準の `users`。多対多は中間テーブル `project_user`（Project の `ユーザID` は外して `created_by`） | ログイン機能がそのまま使える。1 列の外部キーでは 1対多 にしかならない |
+| 仮置に目印の番号 `code`（`Q-001`）を持たせ、`(project_id, code)` を一意にする | コード中の `KARI(Q-001)` と結び付ける |
+| `users` は**開発者だけ**。`project_user.role` は `owner`（作成者）／`member` の 2 つ | 決定ログ 12/06「お客様はログインしない」 |
+| 回答者 `answered_by → users` をやめ、`answers.respondent_name`（任意の名前・文字列）にする | 同上＋手書きの「回答者」 |
+| 回答 URL のために `questions.answer_token_hash`・`answer_token_expires_at` を足す | Issue #25 B6 |
+| 質問に **AI の案 `ai_body`** と **送った文 `body`** を分けて持つ。選択肢 `question_options` を足し、回答は選んだ選択肢＋自由記述 | 決定ログ 12/07「質問は AI が生成し、人が確認して送る」、Issue #5・#24 |
+| **取込みの記録 `imports`** を足す。`kari_locations` は**取込みごとの記録**にし、抜粋・ハッシュ・説明を持つ | PR #54 §6 の要望、Issue #30 K2・#31 K3 |
+| **状態の履歴 `kari_status_histories`** を最初から入れる（優先度 B → A） | Issue #22 B3 が「いつ・誰が変えたか」を必須にしている |
+| 仮置に **説明 `description`（目印のコメント）**・**理由 `reason`**・**ほかの候補 `alternatives`** を分けて持つ | PR #54「理由と候補は画面で入力」、Issue #5 |
+| 警告（目印だけ消えた等）は**保存せず**、取込みの記録から計算して API で返す | 同じ事実を 2 か所に持たない |
+| `projects.imported_at` をやめる（`imports` の最新で分かる） | 同上 |
 
-## 2. claudecode からの追加案（チームで決める）
-
-課題の必須条件（課題とGUI紙芝居_読み取り › 作るものと必須条件）から逆算した案。**未決定**。
-
-### 2.1 論点
-1. **多対多をどう持つか**（多対多は確定済み）：関係 DB では、多対多を 2 つの表だけでは持てない。Project に `ユーザID Ⓕ` を 1 列置くと、1 つのプロジェクトにユーザーを 1 人しか結び付けられない（＝1対多 になる）。→ 中間テーブル `project_members`（ユーザーID Ⓕ・プロジェクトID Ⓕ・役割〔開発者／管理者／お客様〕・参加日時）を足すのが定石。
-   - Project の `ユーザID Ⓕ` は、残すなら「作成者」の意味に変える（`created_by`）。不要なら消す。
-   - Laravel では `belongsToMany` ＋ 中間テーブル（`project_user` という名前が既定）で書ける。
-2. **質問と回答は 1対多 でよいか**：「再質問 → 再回答」の往復を残すなら 1対多 のまま、1問1答なら 1対1。履歴保持（必須条件1）を考えると 1対多 が安全。
-3. **仮置と質問は 1対多 でよいか**：課題スライドでは「1件あたり約10か所」の目印がある → むしろ「1つの質問（Q-001）に、コード中の目印が多数」。目印の場所を別テーブルにする案（下の `kari_locations`）。
-
-### 2.2 列の案
-| テーブル | 足したい列 | 理由（必須条件・困りごと） |
-|---|---|---|
-| 仮置 | ~~状態~~・~~作成日時~~（手書きにある）、識別子（`Q-001` などコード中の目印と同じ）、**理由**（「仮置詳細」に含めるか別の列か）、作成者 | 必須1 履歴保持、困りごと① |
-| 仮置の場所（新） | 仮置ID Ⓕ、ファイルパス、行番号、コードの抜粋、最後に見つかった日時 | 必須2 修正特定、困りごと③。取込みのたびに更新して「目印が消えた」を検出 |
-| 質問 | ~~仮置ID・質問文~~（手書きにある）、送信者、**送信日時**（「作成日」と別か） | 困りごと④⑤、紙芝居の「質問詳細（いつ送信したか）」 |
-| 回答 | ~~質問ID・回答文・回答日~~（手書きにある）、回答者 | 誰が答えたか（お客様が複数いる場合） |
-| プロジェクト | リポジトリ URL、最後に取り込んだ日時 | 仮置きプログラム（プロジェクト取込み） |
-| プロジェクトメンバー（新・中間） | ユーザーID Ⓕ、プロジェクトID Ⓕ、役割、参加日時 | ユーザーとプロジェクトの多対多。3者連携の「誰がどの立場か」 |
-
-仮置の **状態** の案：`未質問` → `回答待ち` → `回答済み・未修正` → `修正済み`
-質問の **状態** の案：`下書き` → `送信済み（回答待ち）` → `回答あり` → `解決`
-- 仮置と質問の両方に status があるので、**それぞれ何を表すか**を決めておくと実装で迷わない（例：仮置＝コードの直し具合、質問＝お客様とのやりとり）。
-→ 「回答済み・未修正」の一覧が、困りごと②（直し忘れ）にそのまま答える画面になる。
-
-## 3. 改善案（claudecode、2026-12-05）
-
-手書きの 5 テーブルをもとに、課題の必須条件と Laravel の作法から直した案。**優先度 A は最初の版から入れたい、B は動くものができてから**。
-
-### 3.1 改善点
-| 優先 | 改善 | 理由 |
-|---|---|---|
-| A | **User Info → Laravel 標準の `users` を使う** | ログイン画面にはパスワードが要るが、手書きにはない。Laravel の `users` には name・email・password・作成日時が最初からあり、ログイン機能もそのまま使える |
-| A | **多対多は中間テーブル `project_user`（役割つき）で持つ**。Project の `ユーザID` は外す（または `created_by` にする） | 1 列の外部キーでは 1対多 にしかならない。役割（開発者／管理者／お客様）で 3者連携と画面の出し分けができる |
-| A | **仮置に「目印の番号（`Q-001`）」と「理由」を持たせる** | 番号でコード中の `KARI(Q-001)` と結び付く（困りごと①）。理由は必須条件1「仮決めの内容と理由が残る」 |
-| A | **仮置の場所 `kari_locations`（ファイル・行・抜粋）を足す** | 必須条件2「直す場所が分かる」に直接答える。取込みのたびに更新し、目印が消えたら `消えた日時` を入れる → 先行研究のリスク（目印の付け忘れ・消えたのに未修正）を検出できる |
-| A | **status の役割を分ける**：仮置＝コードの状態、質問＝やりとりの状態。質問の「回答済み」は回答の行があるかで分かるので、status には持たせすぎない | 同じ事実を 2 か所に持つと食い違う（DB の講義の正規化と同じ考え方）。「回答があるのに status が回答待ち」を防ぐ |
-| A | **誰が・いつ を持たせる**：仮置の作成者、質問の送信者と送信日時、回答者 | 紙芝居の質問詳細（いつ送信・いつ返信）と、困りごと④（状況を追う） |
-| B | 質問に **開発者向けメモ** と、**答えの選択肢** を分けて持つ | 必須条件3「お客様が開発の知識なしで答えられる」。お客様には平易な質問文と「A：14日先まで／B：30日先まで」のような選択肢だけ見せる |
-| B | **変更履歴 `kari_histories`**（何が・誰によって・いつ・どう変わったか） | 必須条件1 の「履歴保持」を厳密にやるなら。最初は status の変更だけ記録でもよい |
-
-### 3.2 改善後の ER 図（案）
+### 2.2 ER 図（案 v2）
 ```mermaid
 erDiagram
     users ||--o{ project_user : ""
     projects ||--o{ project_user : ""
+    projects ||--o{ imports : "取り込む"
     projects ||--o{ karis : "持つ"
-    karis ||--o{ kari_locations : "コード中の場所"
+    imports ||--o{ kari_locations : "その回に見つけた目印"
+    karis ||--o{ kari_locations : "場所の記録"
+    karis ||--o{ kari_status_histories : "状態の履歴"
     karis ||--o{ questions : "持つ"
-    questions ||--o{ answers : "持つ"
-    users ||--o{ karis : "作成"
-    users ||--o{ questions : "送信"
-    users ||--o{ answers : "回答"
+    questions ||--o{ question_options : "選択肢"
+    questions ||--o{ answers : "受け取る"
+    question_options |o--o{ answers : "選ばれる"
 
     users {
         bigint id PK
         string name "名前"
-        string email "メアド"
+        string email UK "メアド"
         string password "パスワード（Laravel標準）"
     }
     project_user {
-        bigint user_id FK
-        bigint project_id FK
-        string role "開発者／管理者／お客様"
+        bigint project_id PK,FK
+        bigint user_id PK,FK
+        string role "owner／member"
     }
     projects {
         bigint id PK
         string name "プロジェクト名"
-        string repository_url "取込み元（B）"
-        datetime imported_at "最後に取り込んだ日時（B）"
+        string repository_url "取込み元のURL（空でもよい）"
+        bigint created_by FK "users"
+    }
+    imports {
+        bigint id PK
+        bigint project_id FK
+        bigint imported_by FK "users"
+        string source_type "zip／git"
+        string source "ファイル名かURL"
+        string commit_sha "gitのとき（X2用・空でもよい）"
+        string status "processing／succeeded／failed"
+        json warnings "読み取りの warnings をそのまま"
+        datetime created_at "取り込んだ日時"
     }
     karis {
         bigint id PK
         bigint project_id FK
-        string code "Q-001（プロジェクト内で一意）"
-        string title "一言の要約"
-        text detail "仮に決めた内容（仮置詳細）"
-        text reason "そう決めた理由"
-        string status "未質問／回答待ち／回答済み・未修正／修正済み"
-        bigint created_by FK
+        string code "Q-001（project_idと組で一意）"
+        string description "目印の説明（取込みで最新に上書き）"
+        text reason "そう決めた理由（画面で入力）"
+        text alternatives "ほかの候補（画面で入力）"
+        string status "unasked／asked／answered／fixed"
+        bigint first_import_id FK "初めて見つけた取込み"
     }
     kari_locations {
         bigint id PK
+        bigint import_id FK
         bigint kari_id FK
-        string file_path "ファイル"
-        int line "行"
-        text snippet "コードの抜粋"
-        datetime last_seen_at "最後に見つかった日時"
-        datetime removed_at "目印が消えた日時"
+        string file_path "相対パス（/区切り）"
+        int line "抜粋の行番号"
+        text snippet "すぐ下の1行"
+        char snippet_hash "SHA-256（64文字）"
+        string description "その回の目印の説明"
+    }
+    kari_status_histories {
+        bigint id PK
+        bigint kari_id FK
+        string from_status "前（最初は空）"
+        string to_status "後"
+        string cause "manual／import／question_sent／answered"
+        bigint changed_by FK "users（自動・お客様のときは空）"
+        string note "メモ"
+        datetime created_at "変えた日時"
     }
     questions {
         bigint id PK
         bigint kari_id FK
-        text body "質問内容（お客様向けの言葉）"
-        text dev_note "開発者向けメモ（B）"
-        string status "下書き／送信済み"
-        bigint sent_by FK
+        text ai_body "AIが作った案（そのまま残す）"
+        text body "人が確認・編集した、お客様に送る文"
+        text dev_note "開発者向けメモ（お客様に見せない）"
+        string status "draft／sent／closed"
+        bigint created_by FK "users（手書きの作成者）"
         datetime sent_at "送信日時"
+        string answer_token_hash UK "回答URLのトークンのハッシュ"
+        datetime answer_token_expires_at "回答URLの期限"
+    }
+    question_options {
+        bigint id PK
+        bigint question_id FK
+        string label "A／B／C"
+        text body "選択肢の文"
+        int sort_order "並び順"
     }
     answers {
         bigint id PK
         bigint question_id FK
-        text body "回答内容"
-        bigint answered_by FK
+        bigint question_option_id FK "選んだ選択肢（空でもよい）"
+        text body "自由記述（空でもよい）"
+        string respondent_name "回答者の名前（任意）"
+        datetime created_at "回答日"
     }
 ```
-- どのテーブルにも Laravel が `created_at`・`updated_at` を自動で付ける（手書きの「作成日」「回答日」はこれで足りる）。
-- テーブル名は Laravel の流儀（英語・複数形・スネークケース）。「仮置」の英語名は `karis` のままでも、`provisional_specs` などでもよい → チームで決める。
-- `karis` の `(project_id, code)` には一意制約を付ける（同じプロジェクトに Q-001 が 2 つできないように）。
+- `created_at`・`updated_at` はどのテーブルにも Laravel が付ける（図では意味のあるものだけ書いた）。
+- 仮置は**消さない**（目印が消えても行は残す）。必須条件1「履歴保持」のため。
 
-### 3.3 この設計で答えられる画面の例
-| 画面・機能 | どう取るか |
+### 2.3 この形で答えられること
+| 知りたいこと | 取り方 |
 |---|---|
-| 「回答済みなのにコードが仮のまま」一覧（困りごと②） | `karis.status = 回答済み・未修正` |
-| 回答が来た仮置の直す場所（必須2） | その仮置の `kari_locations`（`removed_at` が空のもの） |
-| 「未回答なのに目印が消えた」警告（先行研究リスク3） | status が回答待ちで、`kari_locations` がすべて `removed_at` あり |
+| 今の目印の場所（必須2 直す場所） | そのプロジェクトの**最新の成功した取込み**の `kari_locations` |
+| 目印が消えた仮置 | 前回の取込みにはあって、最新の取込みにない `kari_id` |
+| 目印だけ消えた（リスク①） | 上のうち、前回の `snippet_hash` と同じ行が今もファイルにある（判定は K3、DB は前回のハッシュを渡すだけ） |
+| 中身が変わった | 同じ `kari_id` で、前回と最新の `snippet_hash` が違う |
+| 回答済みなのに未修正（困りごと②） | `karis.status = answered` |
+| 誰がいつ状態を変えたか（必須1） | `kari_status_histories` |
 | 質問詳細（いつ送信・いつ返信） | `questions.sent_at` と `answers.created_at` |
+| AI の案から人がどれだけ直したか（発表のネタ） | `questions.ai_body` と `body` の差 |
+
+### 2.4 状態の流れ（案）
+```mermaid
+stateDiagram-v2
+    [*] --> unasked: 取込みで新しい番号を見つけた
+    unasked --> asked: 質問を送信（B4）
+    asked --> answered: お客様が回答（B5）
+    answered --> asked: 再質問を送信
+    answered --> fixed: 直したと判定（§3 の 2）
+    fixed --> [*]
+```
+- 日本語の表示名：`unasked` 未質問／`asked` 回答待ち／`answered` 回答済み・未修正／`fixed` 修正済み。
+- 状態を変えるたびに `kari_status_histories` に 1 行足す（変える処理を 1 か所にまとめれば書き忘れない）。
+- 質問の `status` はやりとりだけを表す：`draft` 下書き（AI の案を確認中）→ `sent` 送信済み → `closed` 終わり（解決・取り下げ）。「回答あり」は `answers` に行があるかで分かるので持たない。
+
+## 3. MTG で詰める論点
+
+| # | 論点 | 誰と | claudecode の案 | ほかの案・決めないと困ること |
+|---|---|---|---|---|
+| 1 | **`kari_locations` を取込みごとに記録するか、仮置ごとに 1 行を上書きするか** | 担当B（K2・K3） | **取込みごとに記録**。前回と今回を並べるだけで「消えた・移った・中身が変わった」が分かり、`removed_at` を書く処理が要らない。行数は 1 回あたり目印の数だけ（番号は 1 か所だけなので、取込み 1 回につき仮置 1 件 1 行。重複は警告で、両方記録） | 上書き方式（PR #54 の `removed_at`）。行は少ないが、前回の値が消えるので「目印だけ消えた」の判定に別の列が要る |
+| 2 | **「修正済み」になる条件** | 担当B | MVP は **開発者がボタンで `fixed` にする**＋取込みで「目印が消えて、中身も変わった」ときに**候補として知らせる**。自動で変えるのは X2（git 差分）のとき | 自動にするなら、目印だけ消した・直していない、を見逃すリスク①とどう折り合うか |
+| 3 | **理由・ほかの候補の持ち方** | 担当B・担当D（A1 の入力） | `karis.reason`・`alternatives` を**文章（text）**で持つ。AI はこれを読んで選択肢を作り、選択肢は `question_options` に入る | 候補を表（`kari_alternatives`）にすると、そのまま選択肢にできる。ただし画面と API が重くなる |
+| 4 | **回答 URL：DB のトークンか、署名付き URL か** | 自分・担当C（F6） | **DB にトークンのハッシュ**。質問を閉じたら URL を無効にでき、期限の延長・再発行もできる。平文は持たないので、URL をもう一度見せるときは再発行する | 署名付き URL（`URL::temporarySignedRoute`）なら列は要らないが、閉じた質問の URL を止められない |
+| 5 | **再質問の往復**（S3） | 担当C（F5）・担当B（B4） | **作り直し**：再質問は新しい `questions` の行。前の質問は `closed`。1 つの質問への回答は原則 1 件（直し・追記用に 1対多 は残す） | 1 つの質問の中でチャットのように往復させる → `messages` のような別の表が要る |
+| 6 | **グラフ・AI 候補を C1 に入れるか** | 担当D（G0） | C1 では **入れない**。G0 が固まったら `code_nodes`・`code_edges`・`kari_candidates` を**追加のマイグレーション**で足す（既存の表は変えない） | 今日 G0 の見込みが立つなら `kari_candidates`（候補の状態：未確認／AI 確認済み／承認／却下）だけ先に入れる |
+| 7 | **Q 番号は誰が振るか**（PR #54「要相談」。1つの番号は1か所だけ＝12/07 決定） | 担当B | 取込みで**知らない番号が見つかったら仮置を自動で作る**（`first_import_id`）。番号はプロジェクトの中で一意（`unique(project_id, code)`）。次の番号は画面に「次は Q-011」と出すだけ | アプリが番号を発行する形にするなら、取込み前に仮置の行ができる → `first_import_id` が空の仮置ができる |
+| 8 | **名前の付け方** | 全員 | テーブルは `karis`、状態の値は英語（表示は日本語に変える）。理由：コードの `KARI(...)` と対応が分かりやすい | `provisional_specs` など。決めたら変えない（あとからの名前変更は全員の作業に響く） |
+
+**決めたことの記録**：MTG で決まったら [決定ログ](%E6%B1%BA%E5%AE%9A%E3%83%AD%E3%82%B0.md) に書き、§2 を直して `docs/db.md` の PR にする（Issue #5 C1、レビューは使う人＝担当B・担当D）。
+
+### 3.1 MTG で聞くだけのこと（DB 以外も含む）
+- 担当B：PR #54 の `imports`・`kari_locations` の要望は §2 の形で足りるか。`warnings` を JSON のまま残してよいか。
+- 担当C：C2 は §2 の列名を前提に書き始めてよいか（12/8 確定 → C2 は 12/9 ごろ）。
+- 担当D：A1（質問の生成）の入力は `description`・`reason`・`alternatives`・抜粋で足りるか。AI の呼び出し回数を数える表（S8）は要るか。
