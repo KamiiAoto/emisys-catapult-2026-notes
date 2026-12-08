@@ -1,7 +1,7 @@
 # emisys-catapult-2026 チームのノート（読むだけ）
 
 NEXT ENGINEER CATAPULT 2026（エミシス）チーム開発の、設計・決定事項・タスクのノートです。
-リーダーの Obsidian から**一方向でコピー**しています。ここは直接編集しません。
+担当A の Obsidian から**一方向でコピー**しています。ここは直接編集しません。
 
 - 意見・修正の依頼：Discord か、開発リポジトリの Issue へ
 - 開発リポジトリ：https://github.com/KamiiAoto/emisys-catapult-2026
@@ -20,7 +20,7 @@ NEXT ENGINEER CATAPULT 2026（エミシス）チーム開発の、設計・決�
 
 Obsidian で読みたい人は、clone したフォルダを「保管庫として開く」で開けます。
 
-## 更新のしかた（リーダー）
+## 更新のしかた（担当A）
 ```sh
 python3 sync.py && git add -A && git commit -m "ノートを更新" && git push
 ```
